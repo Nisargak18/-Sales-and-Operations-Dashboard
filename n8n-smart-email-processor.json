@@ -1,0 +1,219 @@
+{
+  "name": "Smart Email Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Contact Us",
+        "formDescription": "Please share a few details and we’ll reply shortly.",
+        "submitButtonLabel": "Send",
+        "fields": [
+          {
+            "fieldId": "name",
+            "fieldLabel": "Name",
+            "fieldType": "text",
+            "required": true
+          },
+          {
+            "fieldId": "email",
+            "fieldLabel": "Email",
+            "fieldType": "email",
+            "required": true
+          },
+          {
+            "fieldId": "company",
+            "fieldLabel": "Company",
+            "fieldType": "text",
+            "required": false
+          },
+          {
+            "fieldId": "message",
+            "fieldLabel": "Message",
+            "fieldType": "textarea",
+            "required": true
+          }
+        ]
+      },
+      "id": "Form Trigger",
+      "name": "Form Trigger",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 1,
+      "position": [
+        260,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "jsonParameters": true,
+        "sendBinaryData": false,
+        "options": {
+          "ignoreResponseCode": true
+        },
+        "headerParametersJson": "{\n  \"Authorization\": \"Bearer YOUR_OPENAI_API_KEY\",\n  \"Content-Type\": \"application/json\"\n}",
+        "bodyParametersJson": "{\n  \"model\": \"gpt-4o-mini\",\n  \"temperature\": 0.4,\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are a helpful assistant that writes short, professional HTML emails. Always reply in HTML and do not include a subject line or markdown.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Write a concise, friendly, and professional email response acknowledging the inquiry.\nRecipient name: {{ $json.name }}\nRecipient company: {{ $json.company || 'their company' }}\nOriginal message: {{ $json.message }}\nRequirements: 1) Acknowledge receipt 2) Show understanding 3) Offer next steps or a call if appropriate 4) Keep it under 140 words 5) Use a warm, professional tone 6) Close with: ‘Best regards,\\nAcme Team’ 7) Return only valid HTML body, no subject, no greetings beyond what you generate.\"\n    }\n  ]\n}"
+      },
+      "id": "OpenAI (HTTP)",
+      "name": "OpenAI (HTTP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        560,
+        360
+      ],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "mode": "mergeByPosition"
+      },
+      "id": "Merge Form + AI",
+      "name": "Merge Form + AI",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [
+        820,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "const name = item.name || 'there';\nconst company = item.company || '';\nconst aiContent = item.choices?.[0]?.message?.content;\nconst fallback = `<p>Hi ${name},</p>\n<p>Thanks${company ? ` from ${company}` : ''} for reaching out. We received your message and a member of our team will review it and follow up within one business day.</p>\n<p>Best regards,<br/>Acme Team</p>`;\nitem.emailSubject = `Thanks for reaching out, ${name}!`;\nitem.emailBodyHtml = (aiContent && typeof aiContent === 'string') ? aiContent : fallback;\nitem.aiSource = aiContent ? 'AI' : 'Fallback';\nitem.sentAt = new Date().toISOString();\nreturn item;"
+      },
+      "id": "Prepare Email",
+      "name": "Prepare Email",
+      "type": "n8n-nodes-base.functionItem",
+      "typeVersion": 1,
+      "position": [
+        820,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "",
+        "toEmail": "={{$json.email}}",
+        "subject": "={{$json.emailSubject}}",
+        "text": "",
+        "html": "={{$json.emailBodyHtml}}",
+        "options": {
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "Send Email (SMTP/Gmail)",
+      "name": "Send Email (SMTP/Gmail)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "storeId": "REPLACE_WITH_DATA_STORE_ID",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "name",
+              "fieldValue": "={{$json.name}}"
+            },
+            {
+              "fieldId": "email",
+              "fieldValue": "={{$json.email}}"
+            },
+            {
+              "fieldId": "company",
+              "fieldValue": "={{$json.company}}"
+            },
+            {
+              "fieldId": "message",
+              "fieldValue": "={{$json.message}}"
+            },
+            {
+              "fieldId": "aiSource",
+              "fieldValue": "={{$json.aiSource}}"
+            },
+            {
+              "fieldId": "sentAt",
+              "fieldValue": "={{$json.sentAt}}"
+            }
+          ]
+        }
+      },
+      "id": "Log to Data Store",
+      "name": "Log to Data Store",
+      "type": "n8n-nodes-base.dataStore",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        430
+      ]
+    }
+  ],
+  "connections": {
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "OpenAI (HTTP)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Form + AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI (HTTP)": {
+      "main": [
+        [
+          {
+            "node": "Merge Form + AI",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Form + AI": {
+      "main": [
+        [
+          {
+            "node": "Prepare Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Email": {
+      "main": [
+        [
+          {
+            "node": "Send Email (SMTP/Gmail)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Data Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {},
+  "staticData": null,
+  "meta": {
+    "instanceId": ""
+  }
+}
